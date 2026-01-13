@@ -1,122 +1,114 @@
 /**
- * CAIL Particle System
+ * CAIL Particle System (Optimized)
  * Floating neon particles with mouse interaction
+ * Performance optimized for mobile devices
  */
 
-(function() {
+(function () {
     const canvas = document.getElementById('particles-canvas');
     if (!canvas) return;
-    
-    const ctx = canvas.getContext('2d');
+
+    const ctx = canvas.getContext('2d', { alpha: true });
     let width, height;
     let particles = [];
     let mouse = { x: null, y: null, radius: 150 };
-    
+    let animationId;
+    let lastTime = 0;
+    const targetFPS = 30; // Reduce to 30fps for performance
+    const frameInterval = 1000 / targetFPS;
+
+    // Detect mobile
+    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.innerWidth < 768;
+
     // Colors
     const colors = [
         { r: 0, g: 242, b: 255 },   // Neon Blue
         { r: 124, g: 58, b: 237 }   // Purple
     ];
-    
-    // Resize handler
+
+    // Resize handler with debounce
+    let resizeTimeout;
     function resize() {
+        clearTimeout(resizeTimeout);
+        resizeTimeout = setTimeout(() => {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            initParticles();
+        }, 150);
+    }
+
+    // Initial resize without debounce
+    function initialResize() {
         width = canvas.width = window.innerWidth;
         height = canvas.height = window.innerHeight;
     }
-    
-    // Particle class
+
+    // Particle class (simplified for performance)
     class Particle {
         constructor() {
             this.reset();
         }
-        
+
         reset() {
             this.x = Math.random() * width;
             this.y = Math.random() * height;
             this.size = Math.random() * 2 + 0.5;
-            this.speedX = (Math.random() - 0.5) * 0.3;
-            this.speedY = (Math.random() - 0.5) * 0.3;
+            this.speedX = (Math.random() - 0.5) * 0.2;
+            this.speedY = (Math.random() - 0.5) * 0.2;
             this.color = colors[Math.floor(Math.random() * colors.length)];
-            this.opacity = Math.random() * 0.5 + 0.1;
-            this.originalOpacity = this.opacity;
+            this.opacity = Math.random() * 0.4 + 0.1;
         }
-        
+
         update() {
-            // Movement
             this.x += this.speedX;
             this.y += this.speedY;
-            
-            // Mouse interaction
-            if (mouse.x !== null && mouse.y !== null) {
-                const dx = mouse.x - this.x;
-                const dy = mouse.y - this.y;
-                const distance = Math.sqrt(dx * dx + dy * dy);
-                
-                if (distance < mouse.radius) {
-                    const force = (mouse.radius - distance) / mouse.radius;
-                    const angle = Math.atan2(dy, dx);
-                    this.x -= Math.cos(angle) * force * 2;
-                    this.y -= Math.sin(angle) * force * 2;
-                    this.opacity = Math.min(this.originalOpacity + force * 0.3, 0.8);
-                } else {
-                    this.opacity += (this.originalOpacity - this.opacity) * 0.05;
-                }
-            }
-            
+
             // Boundary check
             if (this.x < 0) this.x = width;
             if (this.x > width) this.x = 0;
             if (this.y < 0) this.y = height;
             if (this.y > height) this.y = 0;
         }
-        
+
         draw() {
             ctx.beginPath();
             ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
             ctx.fillStyle = `rgba(${this.color.r}, ${this.color.g}, ${this.color.b}, ${this.opacity})`;
             ctx.fill();
-            
-            // Glow effect
-            ctx.beginPath();
-            ctx.arc(this.x, this.y, this.size * 3, 0, Math.PI * 2);
-            const gradient = ctx.createRadialGradient(
-                this.x, this.y, 0,
-                this.x, this.y, this.size * 3
-            );
-            gradient.addColorStop(0, `rgba(${this.color.r}, ${this.color.g}, ${this.color.b}, ${this.opacity * 0.3})`);
-            gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
-            ctx.fillStyle = gradient;
-            ctx.fill();
         }
     }
-    
-    // Initialize particles
+
+    // Initialize particles (reduced count for mobile)
     function initParticles() {
         particles = [];
-        const count = Math.min(Math.floor((width * height) / 15000), 100);
+        // Mobile: max 25, Tablet: max 50, Desktop: max 80
+        const maxCount = isMobile ? 25 : (width < 1024 ? 50 : 80);
+        const count = Math.min(Math.floor((width * height) / 20000), maxCount);
         for (let i = 0; i < count; i++) {
             particles.push(new Particle());
         }
     }
-    
-    // Animation loop
-    function animate() {
-        ctx.clearRect(0, 0, width, height);
-        
-        particles.forEach(particle => {
-            particle.update();
-            particle.draw();
-        });
-        
-        // Draw connections
-        particles.forEach((p1, i) => {
-            particles.slice(i + 1).forEach(p2 => {
+
+    // Draw connections (optimized - skip on mobile, limit distance checks)
+    function drawConnections() {
+        if (isMobile) return; // Skip connections on mobile
+
+        const maxDistance = 100;
+        const len = particles.length;
+
+        for (let i = 0; i < len; i++) {
+            const p1 = particles[i];
+            for (let j = i + 1; j < len; j++) {
+                const p2 = particles[j];
                 const dx = p1.x - p2.x;
                 const dy = p1.y - p2.y;
-                const distance = Math.sqrt(dx * dx + dy * dy);
-                
-                if (distance < 120) {
-                    const opacity = (1 - distance / 120) * 0.15;
+
+                // Quick distance check (avoid sqrt when possible)
+                if (Math.abs(dx) > maxDistance || Math.abs(dy) > maxDistance) continue;
+
+                const distSq = dx * dx + dy * dy;
+                if (distSq < maxDistance * maxDistance) {
+                    const opacity = (1 - Math.sqrt(distSq) / maxDistance) * 0.12;
                     ctx.beginPath();
                     ctx.moveTo(p1.x, p1.y);
                     ctx.lineTo(p2.x, p2.y);
@@ -124,30 +116,57 @@
                     ctx.lineWidth = 0.5;
                     ctx.stroke();
                 }
-            });
-        });
-        
-        requestAnimationFrame(animate);
+            }
+        }
     }
-    
+
+    // Animation loop with frame limiting
+    function animate(currentTime) {
+        animationId = requestAnimationFrame(animate);
+
+        const delta = currentTime - lastTime;
+        if (delta < frameInterval) return;
+        lastTime = currentTime - (delta % frameInterval);
+
+        ctx.clearRect(0, 0, width, height);
+
+        for (let i = 0; i < particles.length; i++) {
+            particles[i].update();
+            particles[i].draw();
+        }
+
+        drawConnections();
+    }
+
     // Event listeners
-    window.addEventListener('resize', () => {
-        resize();
-        initParticles();
+    window.addEventListener('resize', resize, { passive: true });
+
+    // Mouse interaction (desktop only)
+    if (!isMobile) {
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+        }, { passive: true });
+
+        window.addEventListener('mouseout', () => {
+            mouse.x = null;
+            mouse.y = null;
+        }, { passive: true });
+    }
+
+    // Visibility API - pause when tab is hidden
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+            cancelAnimationFrame(animationId);
+        } else {
+            lastTime = performance.now();
+            animate(lastTime);
+        }
     });
-    
-    window.addEventListener('mousemove', (e) => {
-        mouse.x = e.clientX;
-        mouse.y = e.clientY;
-    });
-    
-    window.addEventListener('mouseout', () => {
-        mouse.x = null;
-        mouse.y = null;
-    });
-    
+
     // Initialize
-    resize();
+    initialResize();
     initParticles();
-    animate();
+    animate(0);
 })();
+
